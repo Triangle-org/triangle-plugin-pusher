@@ -1,14 +1,14 @@
 <?php
 
-use Triangle\Engine\Router;
-use support\Request;
+use Triangle\Request;
+use Triangle\Router;
 
 Router::get('/plugin/push/push.js', function (Request $request) {
     return response()->file(base_path().'/vendor/triangle/pusher/src/push.js');
 });
 
-Router::post(config('plugin.webman.push.app.auth'), function (Request $request) {
-    $pusher = new Api(str_replace('0.0.0.0', '127.0.0.1', config('plugin.webman.push.app.api')), config('plugin.webman.push.app.app_key'), config('plugin.webman.push.app.app_secret'));
+Router::post(config('plugin.triangle.pusher.app.auth'), function (Request $request) {
+    $pusher = new Api(str_replace('0.0.0.0', '127.0.0.1', config('plugin.triangle.pusher.app.api')), config('plugin.triangle.pusher.app.app_key'), config('plugin.triangle.pusher.app.app_secret'));
     $channel_name = $request->post('channel_name');
     $session = $request->session();
     $has_authority = true;
@@ -24,7 +24,7 @@ Router::post(config('plugin.webman.push.app.auth'), function (Request $request) 
  * 频道上线：是指某个频道从没有连接在线到有连接在线的事件
  * 频道下线：是指某个频道的所有连接都断开触发的事件
  */
-Router::post(parse_url(config('plugin.webman.push.app.channel_hook'), PHP_URL_PATH), function (Request $request) {
+Router::post(parse_url(config('plugin.triangle.pusher.app.channel_hook'), PHP_URL_PATH), function (Request $request) {
 
     // 没有x-pusher-signature头视为伪造请求
     if (!$webhook_signature = $request->header('x-pusher-signature')) {
@@ -34,7 +34,7 @@ Router::post(parse_url(config('plugin.webman.push.app.channel_hook'), PHP_URL_PA
     $body = $request->rawBody();
 
     // 计算签名，$app_secret 是双方使用的密钥，是保密的，外部无从得知
-    $expected_signature = hash_hmac('sha256', $body, config('plugin.webman.push.app.app_secret'), false);
+    $expected_signature = hash_hmac('sha256', $body, config('plugin.triangle.pusher.app.app_secret'), false);
 
     // 安全校验，如果签名不一致可能是伪造的请求，返回401状态码
     if ($webhook_signature !== $expected_signature) {
