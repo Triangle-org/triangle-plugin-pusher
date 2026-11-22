@@ -2,6 +2,8 @@
 
 Triangle Pusher is a single-process realtime server for Triangle applications. It implements a documented subset of the Pusher Channels WebSocket protocol v7 and the Pusher HTTP event trigger endpoint, so existing Pusher Channels clients and server libraries can connect by using the app key, host, port, and TLS configuration described below.
 
+The current release is [`0.1.0`](https://github.com/Triangle-org/triangle-plugin-pusher/releases/tag/v0.1.0). It implements the protocol subset listed below; review the explicit limitations before deployment.
+
 This is an implementation of protocol compatibility, not a hosted Pusher service. Channel authorization remains the application’s responsibility. The server keeps subscriptions in process memory and requires exactly one worker; it does not provide cross-process or multi-instance fan-out.
 
 ## Requirements and installation
@@ -11,7 +13,7 @@ This is an implementation of protocol compatibility, not a hosted Pusher service
 - Composer
 
 ```sh
-composer require triangle/pusher
+composer require triangle/pusher:^0.1
 ```
 
 The plugin configuration is copied from `src/Pusher/Config` by the Triangle plugin installer. Keep `enable` set to `false` until credentials and the application authorization handler are configured.
@@ -104,6 +106,8 @@ The integration suite starts a local Server 7 process and tests WebSocket connec
 
 Triangle Pusher — realtime-сервер для приложений на Triangle. Он реализует документированную часть WebSocket-протокола Pusher Channels v7 и HTTP API отправки событий. Существующий клиент или серверная библиотека Pusher может подключиться с указанными ниже ключом приложения, адресом, портом и настройками TLS.
 
+Текущая версия — [`0.1.0`](https://github.com/Triangle-org/triangle-plugin-pusher/releases/tag/v0.1.0). Она реализует только перечисленную ниже часть протокола; перед развёртыванием проверьте ограничения.
+
 Это реализация совместимого протокола, а не облачный сервис Pusher. Доступ к каналам проверяет само приложение. Подписки хранятся в памяти процесса, поэтому сервис требует ровно один worker и не рассылает события между процессами или экземплярами.
 
 ## Требования и установка
@@ -113,7 +117,7 @@ Triangle Pusher — realtime-сервер для приложений на Trian
 - Composer
 
 ```sh
-composer require triangle/pusher
+composer require triangle/pusher:^0.1
 ```
 
 Конфигурацию плагина Triangle копирует из `src/Pusher/Config`. Оставьте `enable` равным `false`, пока не настроены реальные учётные данные и обработчик авторизации приложения.
