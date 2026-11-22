@@ -189,15 +189,6 @@ final class Pusher extends ServerAbstract
             $connection->send($this->jsonResponse(413, ['error' => 'Event data is too large.']));
             return;
         }
-        if (is_string($payload['data'])) {
-            try {
-                json_decode($eventData, true, 32, JSON_THROW_ON_ERROR);
-            } catch (JsonException) {
-                $connection->send($this->jsonResponse(400, ['error' => 'String event data must contain valid JSON.']));
-                return;
-            }
-        }
-
         $excludeSocketId = isset($payload['socket_id']) && is_string($payload['socket_id'])
             ? $payload['socket_id']
             : null;
@@ -329,21 +320,21 @@ final class Pusher extends ServerAbstract
                 }
 
                 try {
-                    $decodedChannelData = json_decode($channelData, true, 16, JSON_THROW_ON_ERROR);
+                    $decodedChannelData = json_decode($channelData, false, 16, JSON_THROW_ON_ERROR);
                 } catch (JsonException) {
                     $this->sendError($connection, 'Presence channel_data must be valid JSON.');
                     return;
                 }
-                if (!is_array($decodedChannelData)
-                    || !isset($decodedChannelData['user_id'])
-                    || (!is_string($decodedChannelData['user_id']) && !is_int($decodedChannelData['user_id']))) {
+                if (!($decodedChannelData instanceof \stdClass)
+                    || !isset($decodedChannelData->user_id)
+                    || (!is_string($decodedChannelData->user_id) && !is_int($decodedChannelData->user_id))) {
                     $this->sendError($connection, 'Presence channel_data must include a user_id.');
                     return;
                 }
 
-                $userId = (string)$decodedChannelData['user_id'];
-                $userInfo = $decodedChannelData['user_info'] ?? new \stdClass();
-                if ($userId === '' || !is_array($userInfo) && !$userInfo instanceof \stdClass) {
+                $userId = (string)$decodedChannelData->user_id;
+                $userInfo = $decodedChannelData->user_info ?? new \stdClass();
+                if ($userId === '' || !($userInfo instanceof \stdClass)) {
                     $this->sendError($connection, 'Presence channel_data contains invalid user information.');
                     return;
                 }

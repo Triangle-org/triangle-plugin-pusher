@@ -62,7 +62,7 @@ auth = {app_key} + ":" + hex(HMAC-SHA256(app_secret, socket_id + ":" + channel_n
 
 ### HTTP event trigger signing
 
-Send a JSON request body to `POST /apps/{app_id}/events`. The body contains `name`, either `channel` or `channels`, and `data`. `data` may be a JSON value or a JSON string. Include query parameters `auth_key`, `auth_timestamp`, `auth_version=1.0`, `body_md5` (lowercase MD5 hex of the exact request body), and `auth_signature`.
+Send a JSON request body to `POST /apps/{app_id}/events`. The body contains `name`, either `channel` or `channels`, and `data`. `data` may be a JSON value or a JSON string; string values are forwarded as-is (for example, `"hello"` becomes event data `hello`). Include query parameters `auth_key`, `auth_timestamp`, `auth_version=1.0`, `body_md5` (lowercase MD5 hex of the exact request body), and `auth_signature`.
 
 The signature is lowercase hexadecimal HMAC-SHA256 over:
 
@@ -164,7 +164,7 @@ auth = {app_key} + ":" + hex(HMAC-SHA256(app_secret, socket_id + ":" + channel_n
 
 ### Подпись HTTP-запроса отправки событий
 
-Отправьте JSON в `POST /apps/{app_id}/events`. Тело содержит `name`, поле `channel` или `channels` и `data`. Поле `data` может быть JSON-значением или JSON-строкой. Добавьте параметры запроса `auth_key`, `auth_timestamp`, `auth_version=1.0`, `body_md5` (нижний регистр MD5 от точного тела запроса) и `auth_signature`.
+Отправьте JSON в `POST /apps/{app_id}/events`. Тело содержит `name`, поле `channel` или `channels` и `data`. Поле `data` может быть JSON-значением или JSON-строкой; строки передаются как есть (например, `"hello"` становится данными события `hello`). Добавьте параметры запроса `auth_key`, `auth_timestamp`, `auth_version=1.0`, `body_md5` (нижний регистр MD5 от точного тела запроса) и `auth_signature`.
 
 Подпись — lowercase hex HMAC-SHA256 от строки:
 

@@ -109,6 +109,14 @@ final class PusherIntegrationTest extends TestCase
             self::assertSame('server-update', $httpEvent['event']);
             self::assertSame('{"source":"http"}', $httpEvent['data']);
 
+            $plainTextBody = json_encode([
+                'name' => 'plain-text-update',
+                'channel' => 'private-room',
+                'data' => 'hello',
+            ], JSON_THROW_ON_ERROR);
+            self::assertStringContainsString('200 OK', $this->postSignedEvent($plainTextBody));
+            self::assertSame('hello', $this->readEvent($second)['data']);
+
             $clientData = ['event' => 'client-message', 'channel' => 'private-room', 'data' => ['text' => 'hello']];
             $this->writeClientFrame($first, json_encode($clientData, JSON_THROW_ON_ERROR));
             $clientEvent = $this->readEvent($second);
@@ -180,7 +188,7 @@ final class PusherIntegrationTest extends TestCase
         try {
             $firstSocketId = json_decode($this->readEvent($first)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
             $secondSocketId = json_decode($this->readEvent($second)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
-            $firstChannelData = '{"user_id":"u-1","user_info":{"name":"Ada"}}';
+            $firstChannelData = '{"user_id":"u-1","user_info":{}}';
             $secondChannelData = '{"user_id":"u-2","user_info":{"name":"Grace"}}';
 
             $this->subscribePresence($first, $firstSocketId, $firstChannelData);
@@ -188,9 +196,10 @@ final class PusherIntegrationTest extends TestCase
             $this->subscribePresence($second, $secondSocketId, $secondChannelData);
             $snapshot = $this->readEvent($second);
             self::assertSame('pusher_internal:subscription_succeeded', $snapshot['event']);
-            $presence = json_decode($snapshot['data'], true, 16, JSON_THROW_ON_ERROR)['presence'];
-            self::assertSame(2, $presence['count']);
-            self::assertSame(['u-1', 'u-2'], $presence['ids']);
+            $presence = json_decode($snapshot['data'], false, 16, JSON_THROW_ON_ERROR)->presence;
+            self::assertSame(2, $presence->count);
+            self::assertSame(['u-1', 'u-2'], $presence->ids);
+            self::assertInstanceOf(\stdClass::class, $presence->hash->{'u-1'});
 
             $added = $this->readEvent($first);
             self::assertSame('pusher_internal:member_added', $added['event']);

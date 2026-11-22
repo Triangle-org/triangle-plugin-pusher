@@ -90,6 +90,18 @@ final class SignatureTest extends TestCase
         self::assertNotSame($signature, Signature::httpApi('POST', '/apps/42/other', $parameters, self::SECRET));
     }
 
+    public function testRestApiSignatureMatchesPusherWorkedExample(): void
+    {
+        $signature = Signature::httpApi('POST', '/apps/3/events', [
+            'auth_key' => '278d425bdf160c739803',
+            'auth_timestamp' => '1353088179',
+            'auth_version' => '1.0',
+            'body_md5' => 'ec365a775a4cd0599faeb73354201b6f',
+        ], '7ad3773142a6692b25b8');
+
+        self::assertSame('da454824c97ba181a32ccc17a72625ba02771f50b50e1e7430e47a1f3f457e6c', $signature);
+    }
+
     public function testQueryParserRejectsDuplicateKeysRegardlessOfCase(): void
     {
         self::assertNull(Signature::parseQuery('auth_key=a&AUTH_KEY=b'));
