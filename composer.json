@@ -18,7 +18,7 @@
   ],
   "support": {
     "email": "support@localzet.com",
-    "source": "https://github.com/Triangle-org/Pusher"
+    "source": "https://github.com/Triangle-org/triangle-plugin-pusher"
   },
   "autoload": {
     "psr-4": {
