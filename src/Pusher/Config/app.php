@@ -1,12 +1,17 @@
-<?php
+<?php declare(strict_types=1);
+
+/**
+ * Copyright © 2016-2026 Localzet Group. All rights reserved.
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
 
 return [
     'enable' => false,
-    'websocket'    => 'websocket://127.0.0.1:3131',
-    'api'          => 'http://127.0.0.1:3232',
-    'app_key'      => 'APP_KEY_TO_REPLACE',
-    'app_secret'   => 'APP_SECRET_TO_REPLACE',
-    'channel_hook' => 'http://127.0.0.1:8787/plugin/push/hook',
-    'auth'         => '/plugin/push/auth'
-
+    'listen' => getenv('PUSHER_LISTEN') ?: 'tcp://127.0.0.1:3131',
+    'app_id' => getenv('PUSHER_APP_ID') ?: '',
+    'app_key' => getenv('PUSHER_APP_KEY') ?: '',
+    'app_secret' => getenv('PUSHER_APP_SECRET') ?: '',
+    'max_message_bytes' => 10_000,
+    'max_connections' => 1_000,
+    'allow_client_events' => false,
 ];
