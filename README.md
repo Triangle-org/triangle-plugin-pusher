@@ -34,7 +34,9 @@ PUSHER_APP_SECRET=replace-with-a-long-random-secret
 
 Then enable the plugin in the host application’s copied config. Keep the listener on loopback or a private network and terminate TLS at a trusted reverse proxy. Forward WebSocket upgrades and HTTP `POST /apps/{app_id}/events` requests to the same listener. The plugin intentionally has one listener so HTTP event requests and WebSocket subscriptions share one in-memory channel registry.
 
-`max_message_bytes` is limited to 10,000 bytes, the complete HTTP request body is limited to 30,000 bytes, `max_connections` defaults to 1,000, and each connection can subscribe to at most 100 channels. The worker count must stay at exactly one. These limits are per process and should be selected against the host’s memory and traffic profile.
+`max_message_bytes` is limited to 10,000 bytes, the complete HTTP request body is limited to 30,000 bytes, `max_connections` defaults to 1,000, and each connection can subscribe to at most 100 channels. Presence is also bounded by 1,024 encoded bytes of `user_info`, 500 active subscriptions per presence channel, 10,000 active presence subscriptions per process, and 16 MiB of signed `channel_data` per process. The worker count must stay at exactly one. Tune these limits against the host’s memory and traffic profile.
+
+Configure the presence limits with `max_presence_user_info_bytes`, `max_presence_subscriptions_per_channel`, `max_presence_subscriptions`, and `max_presence_state_bytes` in the copied app config. Older copied configs without these keys use the defaults.
 
 ## Supported protocol
 
@@ -45,7 +47,7 @@ Then enable the plugin in the host application’s copied config. Keep the liste
 | Channels | Public subscriptions; signed `private-` and `presence-` subscriptions; unsubscribe; presence snapshot, member added and member removed events |
 | Client events | `client-*` events on authorized private/presence channels, disabled by default and enabled only with `allow_client_events` |
 | HTTP event trigger | Signed `POST /apps/{app_id}/events`; one event name and one or more channels (up to 100); optional `socket_id` exclusion |
-| Bounds | 10,000-byte event data, 10,000-byte WebSocket message, 164-byte channel name, 200-byte event name, 100 channel subscriptions per connection |
+| Bounds | 10,000-byte event data and WebSocket message; 1,024-byte encoded presence `user_info`; 500 presence subscriptions per channel; 10,000 per process; 16 MiB of aggregate signed `channel_data`; 164-byte channel name; 200-byte event name; 100 subscriptions per connection |
 
 Channel names follow Pusher’s ASCII character set `[A-Za-z0-9_-=@,.;]`. Event names use ASCII letters, numbers, underscore, and hyphen. System-reserved `pusher:` and `pusher_` event names cannot be published through the HTTP trigger or as client events.
 
@@ -75,7 +77,7 @@ The signature is lowercase hexadecimal HMAC-SHA256 over:
 POST\n/apps/{app_id}/events\n{sorted query parameters except auth_signature}
 ```
 
-Query parameter names are normalized to lowercase and sorted lexicographically; values are decoded once and included without URL re-encoding. Requests more than 600 seconds from server time are rejected. The implementation accepts a single event request and does not implement batch triggering.
+Query parameter names are normalized to lowercase and sorted lexicographically; values are decoded once and included without URL re-encoding. Requests more than 600 seconds from server time are rejected. The signature is not one-time: a captured signed request can be replayed during that window. Use TLS, avoid logging full query strings, and make downstream event handling idempotent when duplicate delivery matters. The implementation accepts a single event request and does not implement batch triggering.
 
 ## Explicit limitations
 
@@ -94,7 +96,7 @@ composer test
 composer validate --no-check-publish
 ```
 
-The integration suite starts a local Server 7 process and tests WebSocket connection establishment, private and presence authorization, HTTP event delivery, client events, ping/pong, unsubscribe, forged signatures, malformed endpoints, oversized payloads, and process cleanup.
+The integration suite starts a local Server 7 process and tests WebSocket connection establishment, private and presence authorization, HTTP event delivery, client events, ping/pong, unsubscribe, forged signatures, malformed endpoints, oversized payloads, presence resource limits and counter release, and process cleanup.
 
 ## References
 
@@ -141,7 +143,9 @@ PUSHER_APP_SECRET=замените-длинным-случайным-секре�
 
 После этого включите плагин в скопированной конфигурации host-приложения. Оставьте listener на loopback или во внутренней сети, а TLS завершайте на доверенном reverse proxy. Прокси должен передавать WebSocket Upgrade и HTTP-запросы `POST /apps/{app_id}/events` на один listener. Это необходимо, чтобы HTTP-издатели и WebSocket-подписчики использовали общий реестр каналов в памяти.
 
-Предел `max_message_bytes` — 10 000 байт, полное тело HTTP-запроса ограничено 30 000 байтами, `max_connections` по умолчанию равен 1 000, одно соединение может подписаться максимум на 100 каналов. Число workers должно оставаться равным одному. Лимиты действуют на один процесс; подбирайте их с учётом памяти и трафика host-приложения.
+Предел `max_message_bytes` — 10 000 байт, полное тело HTTP-запроса ограничено 30 000 байтами, `max_connections` по умолчанию равен 1 000, одно соединение может подписаться максимум на 100 каналов. Presence дополнительно ограничен 1 024 байтами JSON-кодированного `user_info`, 500 активными подписками на presence-канал, 10 000 активными presence-подписками на процесс и 16 МиБ суммарного подписанного `channel_data` на процесс. Число workers должно оставаться равным одному. Подбирайте лимиты с учётом памяти и трафика host-приложения.
+
+Настройки presence задаются ключами `max_presence_user_info_bytes`, `max_presence_subscriptions_per_channel`, `max_presence_subscriptions` и `max_presence_state_bytes` в скопированной конфигурации приложения. В старых скопированных конфигурациях без этих ключей используются значения по умолчанию.
 
 ## Поддерживаемый протокол
 
@@ -152,7 +156,7 @@ PUSHER_APP_SECRET=замените-длинным-случайным-секре�
 | Каналы | Публичные подписки; подписки `private-` и `presence-` с подписью; отписка; снимок presence и события добавления/удаления участника |
 | Клиентские события | `client-*` в авторизованных private/presence-каналах; выключены по умолчанию и включаются через `allow_client_events` |
 | HTTP отправка событий | Подписанный `POST /apps/{app_id}/events`; одно имя события и от одного до 100 каналов; опциональное исключение `socket_id` |
-| Ограничения | 10 000 байт на данные события и WebSocket-сообщение, 164 байта на имя канала, 200 байт на имя события, 100 подписок на соединение |
+| Ограничения | 10 000 байт на данные события и WebSocket-сообщение; 1 024 байта на JSON-кодированный presence `user_info`; 500 presence-подписок на канал; 10 000 на процесс; 16 МиБ суммарного подписанного `channel_data`; 164 байта на имя канала; 200 байт на имя события; 100 подписок на соединение |
 
 Допустимые ASCII-символы канала: `[A-Za-z0-9_-=@,.;]`. Имя события может содержать ASCII-буквы, цифры, подчёркивание и дефис. Системные события с префиксами `pusher:` и `pusher_` нельзя отправлять через HTTP API или как клиентские.
 
@@ -182,7 +186,7 @@ auth = {app_key} + ":" + hex(HMAC-SHA256(app_secret, socket_id + ":" + channel_n
 POST\n/apps/{app_id}/events\n{отсортированные параметры запроса, кроме auth_signature}
 ```
 
-Имена параметров приводятся к нижнему регистру и сортируются лексикографически; значения декодируются один раз и включаются без повторного URL-кодирования. Запросы с расхождением времени более 600 секунд отклоняются. Пакетная отправка событий не реализована.
+Имена параметров приводятся к нижнему регистру и сортируются лексикографически; значения декодируются один раз и включаются без повторного URL-кодирования. Запросы с расхождением времени более 600 секунд отклоняются. Подпись не одноразовая: перехваченный запрос можно повторить в течение этого окна. Используйте TLS, не записывайте полные query-строки в журналы и делайте обработчики событий идемпотентными, если важны дубли доставки. Пакетная отправка событий не реализована.
 
 ## Ограничения реализации
 
@@ -201,7 +205,7 @@ composer test
 composer validate --no-check-publish
 ```
 
-Интеграционные тесты запускают локальный процесс Server 7 и проверяют установление WebSocket-соединения, private/presence авторизацию, HTTP-доставку событий, клиентские события, ping/pong, отписку, поддельные подписи, ошибочные endpoint, слишком большие данные и завершение процесса.
+Интеграционные тесты запускают локальный процесс Server 7 и проверяют установление WebSocket-соединения, private/presence авторизацию, HTTP-доставку событий, клиентские события, ping/pong, отписку, поддельные подписи, ошибочные endpoint, слишком большие данные, лимиты presence-состояния и освобождение счётчиков, а также завершение процесса.
 
 ## Ссылки
 

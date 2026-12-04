@@ -15,6 +15,10 @@ $port = (int)(getenv('PUSHER_TEST_PORT') ?: 0);
 if ($port < 1) {
     throw new RuntimeException('PUSHER_TEST_PORT must be set.');
 }
+$testLimit = static function (string $name, int $default): int {
+    $value = getenv($name);
+    return $value === false ? $default : (int)$value;
+};
 
 localzet_start(
     name: 'pusher-integration-test',
@@ -22,7 +26,18 @@ localzet_start(
     listen: 'tcp://127.0.0.1:' . $port,
     protocol: Protocol::class,
     handler: Pusher::class,
-    constructor: ['42', 'test-key', 'test-secret-that-is-long-enough', 10_000, 25, true],
+    constructor: [
+        '42',
+        'test-key',
+        'test-secret-that-is-long-enough',
+        10_000,
+        25,
+        true,
+        $testLimit('PUSHER_TEST_MAX_PRESENCE_USER_INFO_BYTES', 1_024),
+        $testLimit('PUSHER_TEST_MAX_PRESENCE_SUBSCRIPTIONS', 10_000),
+        $testLimit('PUSHER_TEST_MAX_PRESENCE_CHANNEL_SUBSCRIPTIONS', 500),
+        $testLimit('PUSHER_TEST_MAX_PRESENCE_STATE_BYTES', 16_777_216),
+    ],
 );
 
 Server::runAll();

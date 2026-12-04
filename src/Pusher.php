@@ -31,6 +31,8 @@ final class Pusher extends ServerAbstract
 
     /** @var array<string, array<int, TcpConnection>> */
     private array $channels = [];
+    private int $presenceSubscriptionCount = 0;
+    private int $presenceStateBytes = 0;
 
     public function __construct(
         private readonly string $appId,
@@ -39,6 +41,10 @@ final class Pusher extends ServerAbstract
         private readonly int $maxMessageBytes = 10_000,
         private readonly int $maxConnections = 1_000,
         private readonly bool $allowClientEvents = false,
+        private readonly int $maxPresenceUserInfoBytes = 1_024,
+        private readonly int $maxPresenceSubscriptions = 10_000,
+        private readonly int $maxPresenceSubscriptionsPerChannel = 500,
+        private readonly int $maxPresenceStateBytes = 16_777_216,
     ) {
         if ($appId === '' || $appKey === '' || strlen($appSecret) < 16) {
             throw new InvalidArgumentException('Pusher app id, key and a secret of at least 16 bytes are required.');
@@ -48,6 +54,12 @@ final class Pusher extends ServerAbstract
         }
         if ($maxConnections < 1) {
             throw new InvalidArgumentException('Pusher max connections must be positive.');
+        }
+        if ($maxPresenceUserInfoBytes < 1
+            || $maxPresenceSubscriptions < 1
+            || $maxPresenceSubscriptionsPerChannel < 1
+            || $maxPresenceStateBytes < 1) {
+            throw new InvalidArgumentException('Pusher presence limits must be positive.');
         }
     }
 
@@ -304,6 +316,8 @@ final class Pusher extends ServerAbstract
         $channelData = null;
         $userId = null;
         $userInfo = null;
+        $userInfoBytes = 0;
+        $presenceDataBytes = 0;
 
         if ($private) {
             $auth = $data['auth'] ?? null;
@@ -338,6 +352,17 @@ final class Pusher extends ServerAbstract
                     $this->sendError($connection, 'Presence channel_data contains invalid user information.');
                     return;
                 }
+
+                try {
+                    $userInfoBytes = strlen(json_encode(
+                        $userInfo,
+                        JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+                    ));
+                } catch (JsonException) {
+                    $this->sendError($connection, 'Presence user information cannot be encoded as JSON.');
+                    return;
+                }
+                $presenceDataBytes = strlen($channelData);
             }
 
             if (!Signature::verifyChannelAuthorization(
@@ -353,16 +378,33 @@ final class Pusher extends ServerAbstract
             }
         }
 
+        if ($presence && $userInfoBytes > $this->maxPresenceUserInfoBytes) {
+            $this->sendError($connection, 'Presence user information exceeds the configured byte limit.');
+            return;
+        }
+        if ($presence && count($this->channels[$channel] ?? []) >= $this->maxPresenceSubscriptionsPerChannel) {
+            $this->sendError($connection, 'Presence channel has reached the configured subscription limit.');
+            return;
+        }
+        if ($presence && ($this->presenceSubscriptionCount >= $this->maxPresenceSubscriptions
+            || $presenceDataBytes > $this->maxPresenceStateBytes - $this->presenceStateBytes)) {
+            $this->sendError($connection, 'Pusher presence capacity has been reached.');
+            return;
+        }
+
         $connectionId = spl_object_id($connection);
         $subscriptions[$channel] = [
             'type' => $presence ? 'presence' : ($private ? 'private' : 'public'),
             'user_id' => $userId,
             'user_info' => $userInfo,
+            'presence_bytes' => $presenceDataBytes,
         ];
         $connection->context->pusherSubscriptions = $subscriptions;
         $this->channels[$channel][$connectionId] = $connection;
 
         if ($presence) {
+            $this->presenceSubscriptionCount++;
+            $this->presenceStateBytes += $presenceDataBytes;
             $members = $this->presenceMembers($channel);
             $this->sendProtocolEvent($connection, 'pusher_internal:subscription_succeeded', [
                 'presence' => [
@@ -397,6 +439,11 @@ final class Pusher extends ServerAbstract
         unset($subscriptions[$channel]);
         $connection->context->pusherSubscriptions = $subscriptions;
         unset($this->channels[$channel][$connectionId]);
+
+        if (($subscription['type'] ?? null) === 'presence') {
+            $this->presenceSubscriptionCount--;
+            $this->presenceStateBytes -= (int)($subscription['presence_bytes'] ?? 0);
+        }
 
         if (($subscription['type'] ?? null) === 'presence'
             && !$this->otherPresenceConnectionExists($channel, $connectionId, (string)$subscription['user_id'])) {

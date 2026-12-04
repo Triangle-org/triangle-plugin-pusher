@@ -26,6 +26,17 @@ final class PusherIntegrationTest extends TestCase
             self::markTestSkipped('Integration test requires proc_open and pcntl.');
         }
 
+        $this->startServer();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->stopServer();
+    }
+
+    private function startServer(array $presenceLimits = []): void
+    {
+        $this->stopServer();
         $this->port = $this->findFreePort();
         $this->logPath = sys_get_temp_dir() . '/pusher-test-' . bin2hex(random_bytes(6)) . '.log';
         $descriptors = [
@@ -33,7 +44,9 @@ final class PusherIntegrationTest extends TestCase
             1 => ['file', $this->logPath, 'a'],
             2 => ['file', $this->logPath, 'a'],
         ];
-        $environment = array_merge($_ENV, ['PUSHER_TEST_PORT' => (string)$this->port]);
+        $environment = array_merge($_ENV, [
+            'PUSHER_TEST_PORT' => (string)$this->port,
+        ], $presenceLimits);
         $this->process = proc_open(
             [PHP_BINARY, __DIR__ . '/fixtures/pusher-server.php', 'start'],
             $descriptors,
@@ -63,15 +76,17 @@ final class PusherIntegrationTest extends TestCase
         self::fail('Integration server did not become ready: ' . $this->readLog());
     }
 
-    protected function tearDown(): void
+    private function stopServer(): void
     {
         if (is_resource($this->process)) {
             proc_terminate($this->process);
             proc_close($this->process);
         }
+        unset($this->process);
         if (isset($this->logPath)) {
             @unlink($this->logPath);
         }
+        unset($this->logPath);
     }
 
     public function testSignedHttpEventsAndPrivateClientEventsReachSubscribers(): void
@@ -218,6 +233,236 @@ final class PusherIntegrationTest extends TestCase
         }
     }
 
+    public function testPresenceUserInfoLimitRejectsOversizeWithoutReservingSubscription(): void
+    {
+        $maxBytes = 40;
+        $this->startServer([
+            'PUSHER_TEST_MAX_PRESENCE_USER_INFO_BYTES' => (string)$maxBytes,
+            'PUSHER_TEST_MAX_PRESENCE_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_CHANNEL_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_STATE_BYTES' => '10000',
+        ]);
+
+        $socket = $this->connectWebSocket();
+        try {
+            $socketId = json_decode($this->readEvent($socket)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $boundaryUserInfo = ['label' => str_repeat('x', 28)];
+            self::assertSame($maxBytes, strlen(json_encode((object)$boundaryUserInfo, JSON_THROW_ON_ERROR)));
+            $boundary = json_encode([
+                'user_id' => 'u-1',
+                'user_info' => $boundaryUserInfo,
+            ], JSON_THROW_ON_ERROR);
+            $this->subscribePresence($socket, $socketId, $boundary);
+            self::assertSame('pusher_internal:subscription_succeeded', $this->readEvent($socket)['event']);
+
+            $oversizeUserInfo = ['label' => str_repeat('x', 29)];
+            self::assertSame($maxBytes + 1, strlen(json_encode((object)$oversizeUserInfo, JSON_THROW_ON_ERROR)));
+            $oversize = json_encode([
+                'user_id' => 'u-2',
+                'user_info' => $oversizeUserInfo,
+            ], JSON_THROW_ON_ERROR);
+            $this->subscribePresence($socket, $socketId, $oversize, 'presence-overflow');
+            self::assertSame('pusher:error', $this->readEvent($socket)['event']);
+
+            $validRetry = json_encode([
+                'user_id' => 'u-3',
+                'user_info' => ['label' => 'ok'],
+            ], JSON_THROW_ON_ERROR);
+            $this->subscribePresence($socket, $socketId, $validRetry, 'presence-overflow');
+            $retry = $this->readEvent($socket);
+            self::assertSame('pusher_internal:subscription_succeeded', $retry['event']);
+            $presence = json_decode($retry['data'], false, 16, JSON_THROW_ON_ERROR)->presence;
+            self::assertSame(1, $presence->count);
+            self::assertSame(['u-3'], $presence->ids);
+        } finally {
+            fclose($socket);
+        }
+    }
+
+    public function testGlobalPresenceSubscriptionLimitIsReleasedWhenConnectionCloses(): void
+    {
+        $this->startServer([
+            'PUSHER_TEST_MAX_PRESENCE_USER_INFO_BYTES' => '128',
+            'PUSHER_TEST_MAX_PRESENCE_SUBSCRIPTIONS' => '1',
+            'PUSHER_TEST_MAX_PRESENCE_CHANNEL_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_STATE_BYTES' => '10000',
+        ]);
+
+        $first = $this->connectWebSocket();
+        $second = $this->connectWebSocket();
+        try {
+            $firstSocketId = json_decode($this->readEvent($first)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $secondSocketId = json_decode($this->readEvent($second)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $firstData = '{"user_id":"u-1","user_info":{}}';
+            $secondData = '{"user_id":"u-1","user_info":{}}';
+
+            $this->subscribePresence($first, $firstSocketId, $firstData, 'presence-global-first');
+            self::assertSame('pusher_internal:subscription_succeeded', $this->readEvent($first)['event']);
+            $this->subscribePresence($second, $secondSocketId, $secondData, 'presence-global-second');
+            self::assertSame('pusher:error', $this->readEvent($second)['event']);
+
+            fclose($first);
+            $deadline = microtime(true) + 4;
+            $retry = null;
+            do {
+                $this->subscribePresence($second, $secondSocketId, $secondData, 'presence-global-second');
+                $retry = $this->readEvent($second);
+                if ($retry['event'] === 'pusher_internal:subscription_succeeded') {
+                    break;
+                }
+                self::assertSame('pusher:error', $retry['event']);
+                usleep(50_000);
+            } while (microtime(true) < $deadline);
+
+            self::assertSame('pusher_internal:subscription_succeeded', $retry['event']);
+            $presence = json_decode($retry['data'], false, 16, JSON_THROW_ON_ERROR)->presence;
+            self::assertSame(1, $presence->count);
+            self::assertSame(['u-1'], $presence->ids);
+        } finally {
+            if (is_resource($first)) {
+                fclose($first);
+            }
+            fclose($second);
+        }
+    }
+
+    public function testPerChannelPresenceSubscriptionLimitIsReleasedOnUnsubscribe(): void
+    {
+        $this->startServer([
+            'PUSHER_TEST_MAX_PRESENCE_USER_INFO_BYTES' => '128',
+            'PUSHER_TEST_MAX_PRESENCE_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_CHANNEL_SUBSCRIPTIONS' => '1',
+            'PUSHER_TEST_MAX_PRESENCE_STATE_BYTES' => '10000',
+        ]);
+
+        $first = $this->connectWebSocket();
+        $second = $this->connectWebSocket();
+        try {
+            $firstSocketId = json_decode($this->readEvent($first)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $secondSocketId = json_decode($this->readEvent($second)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $firstData = '{"user_id":"u-1","user_info":{}}';
+            $secondData = '{"user_id":"u-1","user_info":{}}';
+
+            $this->subscribePresence($first, $firstSocketId, $firstData);
+            self::assertSame('pusher_internal:subscription_succeeded', $this->readEvent($first)['event']);
+            $this->subscribePresence($second, $secondSocketId, $secondData);
+            self::assertSame('pusher:error', $this->readEvent($second)['event']);
+
+            $this->writeClientFrame($first, json_encode([
+                'event' => 'pusher:unsubscribe',
+                'data' => ['channel' => 'presence-room'],
+            ], JSON_THROW_ON_ERROR));
+            $this->subscribePresence($second, $secondSocketId, $secondData);
+            $retry = $this->readEvent($second);
+            self::assertSame('pusher_internal:subscription_succeeded', $retry['event']);
+            $presence = json_decode($retry['data'], false, 16, JSON_THROW_ON_ERROR)->presence;
+            self::assertSame(1, $presence->count);
+            self::assertSame(['u-1'], $presence->ids);
+        } finally {
+            fclose($first);
+            fclose($second);
+        }
+    }
+
+    public function testPresenceStateByteLimitIsReleasedOnUnsubscribe(): void
+    {
+        $firstData = json_encode([
+            'user_id' => 'u-1',
+            'user_info' => ['label' => str_repeat('a', 40)],
+        ], JSON_THROW_ON_ERROR);
+        $secondData = json_encode([
+            'user_id' => 'u-2',
+            'user_info' => ['label' => str_repeat('b', 40)],
+        ], JSON_THROW_ON_ERROR);
+        $stateLimit = strlen($firstData) + strlen($secondData) - 1;
+        $this->startServer([
+            'PUSHER_TEST_MAX_PRESENCE_USER_INFO_BYTES' => '128',
+            'PUSHER_TEST_MAX_PRESENCE_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_CHANNEL_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_STATE_BYTES' => (string)$stateLimit,
+        ]);
+
+        $first = $this->connectWebSocket();
+        $second = $this->connectWebSocket();
+        try {
+            $firstSocketId = json_decode($this->readEvent($first)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $secondSocketId = json_decode($this->readEvent($second)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+
+            $this->subscribePresence($first, $firstSocketId, $firstData, 'presence-state-first');
+            self::assertSame('pusher_internal:subscription_succeeded', $this->readEvent($first)['event']);
+            $this->subscribePresence($second, $secondSocketId, $secondData, 'presence-state-second');
+            self::assertSame('pusher:error', $this->readEvent($second)['event']);
+
+            $this->writeClientFrame($first, json_encode([
+                'event' => 'pusher:unsubscribe',
+                'data' => ['channel' => 'presence-state-first'],
+            ], JSON_THROW_ON_ERROR));
+            $this->subscribePresence($second, $secondSocketId, $secondData, 'presence-state-second');
+            $retry = $this->readEvent($second);
+            self::assertSame('pusher_internal:subscription_succeeded', $retry['event']);
+            $presence = json_decode($retry['data'], false, 16, JSON_THROW_ON_ERROR)->presence;
+            self::assertSame(1, $presence->count);
+            self::assertSame(['u-2'], $presence->ids);
+        } finally {
+            fclose($first);
+            fclose($second);
+        }
+    }
+
+    public function testPresenceStateByteLimitIsReleasedWhenConnectionCloses(): void
+    {
+        $firstData = json_encode([
+            'user_id' => 'u-1',
+            'user_info' => ['label' => str_repeat('a', 40)],
+        ], JSON_THROW_ON_ERROR);
+        $secondData = json_encode([
+            'user_id' => 'u-2',
+            'user_info' => ['label' => str_repeat('b', 40)],
+        ], JSON_THROW_ON_ERROR);
+        $stateLimit = strlen($firstData) + strlen($secondData) - 1;
+        $this->startServer([
+            'PUSHER_TEST_MAX_PRESENCE_USER_INFO_BYTES' => '128',
+            'PUSHER_TEST_MAX_PRESENCE_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_CHANNEL_SUBSCRIPTIONS' => '10',
+            'PUSHER_TEST_MAX_PRESENCE_STATE_BYTES' => (string)$stateLimit,
+        ]);
+
+        $first = $this->connectWebSocket();
+        $second = $this->connectWebSocket();
+        try {
+            $firstSocketId = json_decode($this->readEvent($first)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+            $secondSocketId = json_decode($this->readEvent($second)['data'], true, 16, JSON_THROW_ON_ERROR)['socket_id'];
+
+            $this->subscribePresence($first, $firstSocketId, $firstData, 'presence-close-first');
+            self::assertSame('pusher_internal:subscription_succeeded', $this->readEvent($first)['event']);
+            $this->subscribePresence($second, $secondSocketId, $secondData, 'presence-close-second');
+            self::assertSame('pusher:error', $this->readEvent($second)['event']);
+
+            fclose($first);
+            $deadline = microtime(true) + 4;
+            $retry = null;
+            do {
+                $this->subscribePresence($second, $secondSocketId, $secondData, 'presence-close-second');
+                $retry = $this->readEvent($second);
+                if ($retry['event'] === 'pusher_internal:subscription_succeeded') {
+                    break;
+                }
+                self::assertSame('pusher:error', $retry['event']);
+                usleep(50_000);
+            } while (microtime(true) < $deadline);
+
+            self::assertSame('pusher_internal:subscription_succeeded', $retry['event']);
+            $presence = json_decode($retry['data'], false, 16, JSON_THROW_ON_ERROR)->presence;
+            self::assertSame(1, $presence->count);
+            self::assertSame(['u-2'], $presence->ids);
+        } finally {
+            if (is_resource($first)) {
+                fclose($first);
+            }
+            fclose($second);
+        }
+    }
+
     /** @return resource */
     private function connectWebSocket()
     {
@@ -328,19 +573,19 @@ final class PusherIntegrationTest extends TestCase
     }
 
     /** @param resource $socket */
-    private function subscribePresence($socket, string $socketId, string $channelData): void
+    private function subscribePresence($socket, string $socketId, string $channelData, string $channel = 'presence-room'): void
     {
         $authorization = Signature::channelAuthorization(
             self::KEY,
             self::SECRET,
             $socketId,
-            'presence-room',
+            $channel,
             $channelData,
         );
         $this->writeClientFrame($socket, json_encode([
             'event' => 'pusher:subscribe',
             'data' => [
-                'channel' => 'presence-room',
+                'channel' => $channel,
                 'auth' => $authorization,
                 'channel_data' => $channelData,
             ],

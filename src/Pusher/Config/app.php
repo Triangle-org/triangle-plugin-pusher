@@ -14,4 +14,8 @@ return [
     'max_message_bytes' => 10_000,
     'max_connections' => 1_000,
     'allow_client_events' => false,
+    'max_presence_user_info_bytes' => 1_024,
+    'max_presence_subscriptions' => 10_000,
+    'max_presence_subscriptions_per_channel' => 500,
+    'max_presence_state_bytes' => 16_777_216,
 ];
