@@ -4,6 +4,8 @@ Triangle Pusher is a single-process realtime server for Triangle applications. I
 
 This is an implementation of protocol compatibility, not a hosted Pusher service. Channel authorization remains the application’s responsibility. The server keeps subscriptions in process memory and requires exactly one worker; it does not provide cross-process or multi-instance fan-out.
 
+The current release is `0.1.0`. The package is not registered on Packagist; add its VCS repository before requiring it.
+
 ## Requirements and installation
 
 - PHP 8.1 or newer
@@ -11,7 +13,8 @@ This is an implementation of protocol compatibility, not a hosted Pusher service
 - Composer
 
 ```sh
-composer require triangle/pusher
+composer config repositories.triangle-pusher vcs https://github.com/Triangle-org/triangle-plugin-pusher
+composer require triangle/pusher:^0.1
 ```
 
 The plugin configuration is copied from `src/Pusher/Config` by the Triangle plugin installer. Keep `enable` set to `false` until credentials and the application authorization handler are configured.
@@ -106,6 +109,8 @@ Triangle Pusher — realtime-сервер для приложений на Trian
 
 Это реализация совместимого протокола, а не облачный сервис Pusher. Доступ к каналам проверяет само приложение. Подписки хранятся в памяти процесса, поэтому сервис требует ровно один worker и не рассылает события между процессами или экземплярами.
 
+Текущий выпуск — `0.1.0`. Пакет пока не зарегистрирован в Packagist; перед установкой добавьте его Git VCS-репозиторий.
+
 ## Требования и установка
 
 - PHP 8.1 или новее
@@ -113,7 +118,8 @@ Triangle Pusher — realtime-сервер для приложений на Trian
 - Composer
 
 ```sh
-composer require triangle/pusher
+composer config repositories.triangle-pusher vcs https://github.com/Triangle-org/triangle-plugin-pusher
+composer require triangle/pusher:^0.1
 ```
 
 Конфигурацию плагина Triangle копирует из `src/Pusher/Config`. Оставьте `enable` равным `false`, пока не настроены реальные учётные данные и обработчик авторизации приложения.
