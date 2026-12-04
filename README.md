@@ -2,9 +2,11 @@
 
 Triangle Pusher is a single-process realtime server for Triangle applications. It implements a documented subset of the Pusher Channels WebSocket protocol v7 and the Pusher HTTP event trigger endpoint, so existing Pusher Channels clients and server libraries can connect by using the app key, host, port, and TLS configuration described below.
 
+The current release is [`0.1.0`](https://github.com/Triangle-org/triangle-plugin-pusher/releases/tag/v0.1.0). It implements the protocol subset listed below; review the explicit limitations before deployment.
+
 This is an implementation of protocol compatibility, not a hosted Pusher service. Channel authorization remains the application’s responsibility. The server keeps subscriptions in process memory and requires exactly one worker; it does not provide cross-process or multi-instance fan-out.
 
-The current release is `0.1.0`. The package is not registered on Packagist; add its VCS repository before requiring it.
+The package is not registered on Packagist; add its VCS repository before requiring it.
 
 ## Requirements and installation
 
@@ -107,9 +109,11 @@ The integration suite starts a local Server 7 process and tests WebSocket connec
 
 Triangle Pusher — realtime-сервер для приложений на Triangle. Он реализует документированную часть WebSocket-протокола Pusher Channels v7 и HTTP API отправки событий. Существующий клиент или серверная библиотека Pusher может подключиться с указанными ниже ключом приложения, адресом, портом и настройками TLS.
 
+Текущая версия — [`0.1.0`](https://github.com/Triangle-org/triangle-plugin-pusher/releases/tag/v0.1.0). Она реализует только перечисленную ниже часть протокола; перед развёртыванием проверьте ограничения.
+
 Это реализация совместимого протокола, а не облачный сервис Pusher. Доступ к каналам проверяет само приложение. Подписки хранятся в памяти процесса, поэтому сервис требует ровно один worker и не рассылает события между процессами или экземплярами.
 
-Текущий выпуск — `0.1.0`. Пакет пока не зарегистрирован в Packagist; перед установкой добавьте его Git VCS-репозиторий.
+Пакет пока не зарегистрирован в Packagist; перед установкой добавьте Git VCS-репозиторий.
 
 ## Требования и установка
 
