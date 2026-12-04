@@ -18,6 +18,7 @@
   ],
   "support": {
     "email": "support@localzet.com",
+    "issues": "https://github.com/Triangle-org/triangle-plugin-pusher/issues",
     "source": "https://github.com/Triangle-org/triangle-plugin-pusher"
   },
   "autoload": {
